@@ -1,0 +1,72 @@
+# Builds Metrolist for Omarchy: checks daily for a new upstream release,
+# removes the Omarchy startup check, compiles it and publishes the result.
+name: Build Metrolist for Omarchy
+
+on:
+  schedule:
+    - cron: '0 6 * * *'   # every day at 06:00 UTC
+  workflow_dispatch:       # lets you run it manually from the Actions tab
+
+permissions:
+  contents: write          # needed to create releases
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check latest upstream version
+        id: ver
+        run: |
+          TAG=$(curl -s https://api.github.com/repos/MetrolistGroup/Metrolist/releases/latest | jq -r .tag_name)
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          # Skip everything if this repo already has a release for that tag
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Clone Metrolist
+        if: steps.ver.outputs.skip != 'true'
+        run: |
+          git clone --branch "${{ steps.ver.outputs.tag }}" https://github.com/MetrolistGroup/Metrolist.git src
+          cd src
+          git submodule update --init --recursive
+
+      - name: Remove Omarchy startup check
+        if: steps.ver.outputs.skip != 'true'
+        run: |
+          F=src/desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/Main.kt
+          LINE='if (OsUtil.isLinux && isOmarchy()) exitOnOmarchy()'
+          # Fail on purpose if upstream changed the code, instead of publishing an unpatched build
+          grep -qF "$LINE" "$F" || { echo "Check not found: upstream code changed"; exit 1; }
+          sed -i "/if (OsUtil.isLinux && isOmarchy()) exitOnOmarchy()/d" "$F"
+          ! grep -qF "$LINE" "$F"
+
+      - name: Set up Java 25
+        if: steps.ver.outputs.skip != 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Build
+        if: steps.ver.outputs.skip != 'true'
+        working-directory: src
+        # Unset the CI variables: when the upstream build detects CI it requires
+        # an extra FFmpeg step. Without them it builds like on a normal machine.
+        run: env -u CI -u GITHUB_ACTIONS ./gradlew :desktopApp:createReleaseDistributable --no-daemon
+
+      - name: Package
+        if: steps.ver.outputs.skip != 'true'
+        run: |
+          cd src/desktopApp/build/compose/binaries/main-release/app
+          tar -czf "$GITHUB_WORKSPACE/Metrolist-omarchy.tar.gz" Metrolist
+
+      - name: Publish release
+        if: steps.ver.outputs.skip != 'true'
+        run: |
+          gh release create "${{ steps.ver.outputs.tag }}" Metrolist-omarchy.tar.gz \
+            --repo "${{ github.repository }}" \
+            --title "Metrolist ${{ steps.ver.outputs.tag }} for Omarchy" \
+            --notes "Automated build of upstream tag ${{ steps.ver.outputs.tag }} for Omarchy."
