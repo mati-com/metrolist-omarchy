@@ -1,6 +1,10 @@
 # Metrolist para Omarchy
 
-Build personal y no oficial de [Metrolist](https://github.com/MetrolistGroup/Metrolist) para Omarchy. Una GitHub Action compila cada versión nueva con el chequeo de Omarchy removido (una línea de `Main.kt`).
+Build personal y no oficial de [Metrolist](https://github.com/MetrolistGroup/Metrolist) para Omarchy. Una GitHub Action compila cada versión nueva del código oficial sin ningún otro cambio, salvo eliminar esta línea de `desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/Main.kt`:
+
+```kotlin
+if (OsUtil.isLinux && isOmarchy()) exitOnOmarchy()
+```
 
 ## Instalar
 
