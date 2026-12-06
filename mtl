@@ -9,12 +9,13 @@ DESKTOP_FILE="$HOME/.local/share/applications/metrolist.desktop"
 SELF="$HOME/.local/bin/mtl"
 ASSET_URL="https://github.com/$REPO/releases/latest/download/Metrolist-omarchy.tar.gz"
 
-# Latest release tag published in this repo (empty if it can't be fetched)
+# Latest release tag published in this repo (empty if it can't be fetched).
+# Reads the redirect of /releases/latest instead of using the GitHub API.
 latest_tag() {
-  curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null \
-    | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n1 || true
+  curl -fsSL -o /dev/null -w '%{url_effective}' \
+    "https://github.com/$REPO/releases/latest" 2>/dev/null \
+    | sed -n 's|.*/tag/||p' || true
 }
-
 # Tag of the currently installed version (empty if unknown)
 installed_tag() {
   cat "$VERSION_FILE" 2>/dev/null || true
