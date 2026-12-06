@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+# mtl: installer/updater for Metrolist on Omarchy (unofficial build)
+set -euo pipefail
+
+REPO="mati-com/metrolist-omarchy"
+APP_DIR="$HOME/.local/opt/Metrolist"
+VERSION_FILE="$HOME/.local/opt/Metrolist.version"
+DESKTOP_FILE="$HOME/.local/share/applications/metrolist.desktop"
+SELF="$HOME/.local/bin/mtl"
+ASSET_URL="https://github.com/$REPO/releases/latest/download/Metrolist-omarchy.tar.gz"
+
+# Latest release tag published in this repo (empty if it can't be fetched)
+latest_tag() {
+  curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null \
+    | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n1 || true
+}
+
+# Tag of the currently installed version (empty if unknown)
+installed_tag() {
+  cat "$VERSION_FILE" 2>/dev/null || true
+}
+
+# Create the launcher entry, picking an icon from the installed app
+create_launcher() {
+  local icon
+  icon="$(find "$APP_DIR" -type f -iname '*metrolist*.png' 2>/dev/null | head -n1 || true)"
+  if [ -z "$icon" ]; then
+    icon="$(find "$APP_DIR" -type f -iname '*.png' 2>/dev/null | head -n1 || true)"
+  fi
+  if [ -z "$icon" ]; then
+    icon="audio-x-generic"   # generic system icon as a last resort
+  fi
+
+  mkdir -p "$(dirname "$DESKTOP_FILE")"
+  cat > "$DESKTOP_FILE" <<EOF
+[Desktop Entry]
+Name=Metrolist
+Comment=YouTube Music client
+Exec=$APP_DIR/bin/Metrolist
+Icon=$icon
+Type=Application
+Categories=AudioVideo;Player;
+StartupWMClass=Metrolist
+Terminal=false
+EOF
+
+  if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database "$(dirname "$DESKTOP_FILE")" >/dev/null 2>&1 || true
+  fi
+}
+
+# Download and install the latest release (pass "force" to skip the version check)
+do_install() {
+  local force="${1:-}"
+  local latest current
+  latest="$(latest_tag)"
+  current="$(installed_tag)"
+
+  # Skip if already up to date
+  if [ -z "$force" ] && [ -n "$current" ] && [ -n "$latest" ] && [ "$current" = "$latest" ]; then
+    echo "You already have the latest version ($current)."
+    return 0
+  fi
+
+  echo "Downloading Metrolist ${latest:-(latest version)}..."
+  tmp="$(mktemp -d)"
+  trap 'rm -rf "$tmp"' EXIT
+
+  curl -fL --progress-bar "$ASSET_URL" -o "$tmp/m.tar.gz"
+  tar -xzf "$tmp/m.tar.gz" -C "$tmp"
+
+  # Sanity check: make sure the package has the expected layout
+  if [ ! -x "$tmp/Metrolist/bin/Metrolist" ]; then
+    echo "Error: the downloaded package does not have the expected layout." >&2
+    exit 1
+  fi
+
+  echo "Installing..."
+  mkdir -p "$HOME/.local/opt"
+  rm -rf "$APP_DIR"
+  mv "$tmp/Metrolist" "$APP_DIR"
+
+  if [ -n "$latest" ]; then
+    echo "$latest" > "$VERSION_FILE"
+  else
+    rm -f "$VERSION_FILE"
+  fi
+
+  create_launcher
+  echo "Done. Metrolist ${latest:-} is now in your launcher."
+
+  case ":$PATH:" in
+    *":$HOME/.local/bin:"*) ;;
+    *) echo "Note: ~/.local/bin is not in your PATH; add it to use 'mtl'." ;;
+  esac
+}
+
+# Remove the app and the launcher entry (user data is never touched)
+do_uninstall() {
+  local purge="${1:-}"
+  echo "Uninstalling Metrolist (close it first if it is running)..."
+  rm -rf "$APP_DIR"
+  rm -f "$VERSION_FILE" "$DESKTOP_FILE"
+  if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database "$(dirname "$DESKTOP_FILE")" >/dev/null 2>&1 || true
+  fi
+  if [ "$purge" = "--purge" ]; then
+    rm -f "$SELF"
+    echo "The mtl command was also removed."
+  fi
+  echo "Done. Your data (login session, settings, library) was not touched."
+  echo "To check whether any is left in your user folders:"
+  echo "  ls -d ~/.config/*etrolist* ~/.local/share/*etrolist* ~/.cache/*etrolist* 2>/dev/null"
+}
+
+# Show installed vs latest version
+do_status() {
+  local current latest
+  current="$(installed_tag)"
+  latest="$(latest_tag)"
+  if [ -d "$APP_DIR" ]; then
+    echo "Installed: ${current:-unknown}"
+  else
+    echo "Installed: no"
+  fi
+  echo "Latest available: ${latest:-could not be fetched}"
+}
+
+usage() {
+  cat <<EOF
+Usage: mtl <command>
+
+  install       Install Metrolist
+  update        Update to the latest version
+  uninstall     Remove the app and the launcher entry
+                (with --purge, also removes this command)
+  status        Show the installed version and the latest available
+  help          Show this help
+EOF
+}
+
+case "${1:-help}" in
+  install)   do_install force ;;
+  update)
+    # If nothing is installed yet, behave like install
+    if [ -d "$APP_DIR" ]; then do_install; else do_install force; fi
+    ;;
+  uninstall) do_uninstall "${2:-}" ;;
+  status)    do_status ;;
+  help|-h|--help) usage ;;
+  *) echo "Unknown command: $1" >&2; usage; exit 1 ;;
+esac
