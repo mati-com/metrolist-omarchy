@@ -1,14 +1,14 @@
-# Builds Metrolist for Omarchy: checks daily for a new upstream release,
+# Builds Metrolist for Omarchy: checks twice a week for a new upstream release,
 # removes the Omarchy startup check, compiles it and publishes the result.
 name: Build Metrolist for Omarchy
 
 on:
   schedule:
-    - cron: '0 6 * * *'   # every day at 06:00 UTC
-  workflow_dispatch:       # lets you run it manually from the Actions tab
+    - cron: '0 6 * * 1,4'   # every Monday and Thursday at 06:00 UTC
+  workflow_dispatch:         # lets you run it manually from the Actions tab
 
 permissions:
-  contents: write          # needed to create releases
+  contents: write            # needed to create releases
 
 jobs:
   build:
