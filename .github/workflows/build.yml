@@ -19,7 +19,13 @@ jobs:
       - name: Check latest upstream version
         id: ver
         run: |
-          TAG=$(curl -s https://api.github.com/repos/MetrolistGroup/Metrolist/releases/latest | jq -r .tag_name)
+          # Authenticated request (uses GH_TOKEN) to avoid anonymous rate limits
+          TAG=$(gh api repos/MetrolistGroup/Metrolist/releases/latest --jq .tag_name)
+          # Stop with a clear error instead of continuing with an empty or "null" tag
+          if [ -z "$TAG" ] || [ "$TAG" = "null" ]; then
+            echo "Could not determine the latest upstream tag" >&2
+            exit 1
+          fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           # Skip everything if this repo already has a release for that tag
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
